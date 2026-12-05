@@ -1,7 +1,7 @@
 ---
 name: artifact-emulator
-description: "See a page, slide deck or design canvas artifact you made, close to how a person will see it: open its files in the real artifact viewer inside this cloud session, then screenshot it and read its console errors with a short Python Playwright script. Use it when the person asks to see or check how it looks, or when the artifact type's own instructions tell you to check. Where a type's instructions say not to check unless asked, they win. Never a step before saving or publishing, nor a routine after every save. Not for web apps or pages that are not artifacts. Cloud sessions only (built for cloud Cowork): elsewhere its script stops with a one-line reason. Only you see the result."
-compatibility: "Cloud sessions only. Needs the cloud Cowork image's Chromium, Python Playwright, bun and curl."
+description: "See a page, slide deck or design canvas artifact you made, close to how a person will see it: open its files in the real artifact viewer inside this session, then screenshot it and read its console errors with a short Playwright script. Use it when the person asks to see or check how it looks, or when the artifact type's own instructions tell you to check. Where a type's instructions say not to check unless asked, they win. Never a step before saving or publishing, nor a routine after every save. Not for web apps or pages that are not artifacts. Only where your shell runs in Anthropic's cloud (a cloud session, or a chat that has a shell): where it cannot run, its script stops with a one-line reason. Only you see the result."
+compatibility: "Anthropic's cloud containers only: a cloud session's, or a chat's. Needs the image's Chromium, Python or Node Playwright, bun and curl."
 license: Proprietary. LICENSE.txt has complete terms
 ---
 
@@ -17,14 +17,15 @@ says WebGL is off: see Limits.
 ## 1. Get the emulator (once per session; safe to run again)
 
 If your tools include `mcp__claude-artifacts__emulator_caller_answers` (search for
-it if some tools load only on a search), call it with no arguments right before
-every run of the command below, including a run again after a stop or a cut-off.
-It saves a small file of settings. Only if the command then tells you to, call
-`mcp__claude-artifacts__emulator_files` (search for it too) with no arguments,
-which saves a zip of the emulator's own files. The command finds both files by
-itself: do not open, unpack, edit or copy either, and never write one yourself.
-If a tool refuses, do as its description says. With no tool of exactly the first
-name, run the command all the same.
+it if some tools load only on a search), call it once with no arguments each time
+you start this step, then run the command below. The tool saves a small file of
+settings that serves every run of the command in this set-up: call it again only
+if the command tells you to, and never for step 3. Only if the command tells you
+to, call `mcp__claude-artifacts__emulator_files` (search for it too) with no
+arguments, which saves a zip of the emulator's own files. The command finds both
+files by itself: do not open, unpack, edit or copy either, and never write one
+yourself. If a tool refuses, do as its description says. With no tool of exactly
+the first name, run the command all the same.
 
 ```bash
 /usr/bin/python3 -I /mnt/skills/examples/artifact-emulator/scripts/bootstrap.py

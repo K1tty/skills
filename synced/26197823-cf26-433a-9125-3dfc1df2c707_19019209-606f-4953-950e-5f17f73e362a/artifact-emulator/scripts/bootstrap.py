@@ -64,6 +64,9 @@ MAX_JSON_BYTES = 64 * 1024
 DEFAULT_ENTRY = "frame-emulator.gen.js"
 SAFE_PATH = "/usr/local/bin:/usr/bin:/bin"
 PAUSE_S = 2.0
+# While the artifact service is being updated, servers of two versions answer, and each has only its own version's files. So a
+# file that one server does not have is asked for this many times in all, before the file list is read again.
+FILE_TRIES = 5
 PROGRAM_DEADLINE_S = 240
 # Total seconds for all runs until one works. Under SKILL.md's ten-minute timeout, so a first run stops before it is cut off.
 TOTAL_BUDGET_S = 570
@@ -481,7 +484,7 @@ def private_node(found, refused):
 
 def install_program(ctx, root):
     """Download the program into <root>/program/<id>/, verified and atomically. Returns (dir, entry).
-    The file list and every file in it are one unit: a 404 on a file restarts the unit, until the deadline."""
+    The file list and every file in it are one unit: a file still missing after FILE_TRIES restarts it, until the deadline."""
     program_root = safe_root(root)
     for attempt in itertools.count():  # ends at ctx["deadline"]: fetch() and the missing-file branch below both check it
         tmp = tempfile.mkdtemp(prefix=".incoming-", dir=program_root)
@@ -497,7 +500,12 @@ def install_program(ctx, root):
                 dest = os.path.join(tmp, name)
                 if os.path.dirname(os.path.realpath(dest)) != os.path.realpath(tmp):
                     raise Stop(f"refusing to write outside the download directory: {name!r}")
-                code = fetch(f"{ctx['base']}/emulator/program/{prog_id}/{name}", dest, ctx, MAX_FILE_BYTES)
+                for again in range(FILE_TRIES):
+                    if again:
+                        time.sleep(ctx["pause"] / 4)
+                    code = fetch(f"{ctx['base']}/emulator/program/{prog_id}/{name}", dest, ctx, MAX_FILE_BYTES)
+                    if code != 404:
+                        break
                 if code == 404:
                     missing = True  # the list and the file came from different versions of the service
                     break
