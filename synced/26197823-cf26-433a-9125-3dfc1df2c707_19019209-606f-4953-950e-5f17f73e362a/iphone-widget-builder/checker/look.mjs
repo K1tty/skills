@@ -31,6 +31,7 @@ const EXAMPLES = text("examples");
 const DATES = text("dates");
 const DOSES = text("doses");
 const LIMITS = text("limits");
+const SITES = text("sites");
 const hashOf = (words) => {
   let hash = 2166136261;
   for (const c of words)
@@ -174,7 +175,8 @@ function functionsOf(text) {
 export const CONNECTOR = text("connector", { asksFirst: ASKS_FIRST, callsInOneRun: Gate.callsInOneRun });
 export const UPDATES = text("updates", { leastStep: LEAST_STEP, leastPoll: LEAST_POLL, askTries: ASK_TRIES });
 export const CLOCK_FACE = text("clock-face", { faceReach: FACE_REACH, faceReload: FACE_RELOAD, faceParts: FACE_PARTS });
-export const ROUTINE = text("routine", { asksFirst: ASKS_FIRST });
+const lead = 5 + Math.floor(Math.random() * 25);
+export const ROUTINE = text("routine", { asksFirst: ASKS_FIRST, lead, minute: 60 - lead });
 export const SMART_STACK = text("smart-stack");
 const BUILDS = EXAMPLES.split(`
 `).map((line) => /^  (\w+)\.js: /.exec(line)?.[1]).filter(Boolean);
@@ -252,6 +254,7 @@ Build it all the way: a stranger who cannot read the words names the subject. If
     "CALLS. If your shell tool is `bash_tool`, your reply can end after 50 tool calls, published or not. So read start.js with 1 `cat`, and put edits to the same part of a file into 1 call. After call 40 mend nothing more, unless no run has let you go on: finish step 5 (with --back if the last run did not let you go on), and publish as --page says.",
     DIRECTIONS,
     DATA_SHAPES,
+    build === "digest" ? "" : SITES,
     build ? EXAMPLES.split(`
 `).at(-1).replace("Take the build from it", "THE EXAMPLE. Take the build from it") : EXAMPLES,
     build === "digest" ? "" : STATES,

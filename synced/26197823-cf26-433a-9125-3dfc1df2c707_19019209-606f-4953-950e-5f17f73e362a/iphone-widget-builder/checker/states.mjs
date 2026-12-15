@@ -1,11 +1,11 @@
 import { DAY } from "./dates.mjs";
-import { GOOGLE_LISTS } from "./connectors.mjs";
-import { DAYS } from "./limits.mjs";
+import { GOOGLE_LISTS, loadsByTap } from "./connectors.mjs";
+import { DAYS, SOFT_ROUNDS } from "./limits.mjs";
 import { laterDays } from "./words.mjs";
-import { cronOf, emptied } from "./updates.mjs";
+import { DATA_LIMIT, cronOf, emptied } from "./updates.mjs";
 import { render } from "./render.mjs";
 import { Runtime } from "./runtime.mjs";
-import { LongLists } from "./long-lists.mjs";
+import { LongLists, repeated } from "./long-lists.mjs";
 import { lint, rows, walk } from "./node.mjs";
 import { MAX_NODES, MAX_ROWS } from "./kinds.mjs";
 export async function drawLaterHoursAndDays(v) {
@@ -83,6 +83,66 @@ export async function drawConnectorStates(v) {
     }
   }
   gate.isBare = false;
+}
+const KNOWN_RESULTS = /^(gmail|google|microsoft|outlook|slack|notion|linear|asana)\b/i;
+export function checkDataAsSeen({ runtime: { gate }, input: { code, newLook }, report }) {
+  if (newLook && gate?.calledInLoad.size && !KNOWN_RESULTS.test(gate.name) && !/\bconnector\.call\s*=[^=]/.test(code))
+    report.add("load", "on the iPhone `data` can have another shape than your sample. Add the line of DATA AS SEEN from the rules of --connector");
+}
+const TAP_ROUNDS = 4;
+const dataOf = (state) => JSON.stringify({ ...JSON.parse(state), tapUntil: undefined, tapInput: undefined });
+const WELL_KNOWN = /^(gmail|google|microsoft|outlook|meetings|slack|notion|linear|atlassian|jira|asana|todoist|clickup|monday|airtable|hubspot|shopify|github|sentry|figma|canva|zoom|granola)\b/i;
+export async function drawUnmarkedReads(v) {
+  const { runtime, input } = v, { gate, info, storage } = runtime;
+  if (!gate || !info.hasLoad || input.pastRounds >= (input.newLook ? TAP_ROUNDS : SOFT_ROUNDS))
+    return;
+  if (!loadsByTap(input.code)) {
+    if (input.newLook && gate.calledInLoad.size && !WELL_KNOWN.test(gate.name))
+      v.report.add("load", "this connector may not mark its tools as read-only, and then the iPhone refuses the widget. Add all of LOAD BY TAP from the rules of --connector");
+    return;
+  }
+  if (v.hasFaults)
+    return;
+  const label = " with a connector that marks no tool as read-only", saved = { unmarked: null, armed: gate.armed, writes: gate.writes, writers: new Set(gate.writers) }, fail = (text) => v.report.add("load", text, { state: label });
+  const draw = (state, when, before) => {
+    const look = render(v, state, label + when);
+    const need = (text, holds) => {
+      const families = v.families.filter((family) => !holds(family));
+      if (families.length && !v.hasFaults)
+        v.report.add("render", text, { state: label + when, families });
+    };
+    need("no Button with the action refresh, so the person cannot load the data", (family) => look.shown[family]?.some((tap) => tap.action === "refresh"));
+    if (before)
+      need('the Button must say "Tap again"', (family) => [...look.texts[family] ?? []].some((text) => !before.texts[family]?.has(text)));
+    return look;
+  };
+  for (const answer of ["sent", "blank"]) {
+    Object.assign(gate, { unmarked: answer, armed: null });
+    runtime.storage = new Map(input.feed ? [["data", input.data]] : []);
+    try {
+      let state = await v.runLoad(), look = draw(state, "");
+      const unloaded = dataOf(state);
+      for (let tap = 1;tap <= 3 && !v.hasFaults; tap++) {
+        state = await v.runAction("refresh", null, state, "medium");
+        if (gate.count !== 1)
+          fail("refresh makes " + gate.count + " calls. It must set ctx.isTap, and while byTap is set load() must make exactly 1 call");
+        else if (!JSON.parse(state)?.byTap)
+          fail("load() drops byTap. Set keys of ctx.state, and do not replace it");
+        else if (answer === "sent" && tap === 2 && dataOf(state) === unloaded)
+          fail("the second tap puts no data into ctx.state. refresh must return what widget.load(ctx) returns");
+        const when = ", at tap " + tap + " on refresh" + (answer === "blank" ? " with an empty answer" : "");
+        look = draw(state, when, tap === 2 ? undefined : look);
+      }
+      for (const { action, args } of v.hasFaults ? [] : look.taps.values())
+        await v.runAction(action, args, state, "medium").then((armed) => v.runAction(action, args, armed, "medium")).catch((error) => fail("action " + action + ": " + error.message + ". While byTap is set, only refresh can read"));
+    } catch (error) {
+      fail(error.message + ". The first call of load() must go through read(), and on null load() must return");
+    }
+    if (v.hasFaults)
+      break;
+  }
+  Object.assign(gate, saved);
+  runtime.storage = storage;
 }
 const OVER = /^(tree|List) has \d+/;
 function roomIn(tree) {
@@ -222,6 +282,19 @@ export async function drawFedStates(v) {
   }
   if (!routine)
     return storage.set("data", data);
+  const growing = Object.entries(routine.most ?? {}).filter(([key, n]) => Array.isArray(value[key]) && value[key].length && value[key].length < n);
+  if (growing.length) {
+    const label = ' with as many items as "most" allows', lists = growing.map(([key, n]) => [key, repeated(value[key], n)]);
+    let full = data;
+    for (let more = 1;lists.some(([key, list]) => value[key].length + more <= list.length); more++) {
+      const text = JSON.stringify({ ...value, ...Object.fromEntries(lists.map(([key, list]) => [key, list.slice(0, value[key].length + more)])) });
+      if (Buffer.byteLength(text) > DATA_LIMIT)
+        break;
+      full = text;
+    }
+    storage.set("data", full);
+    render(v, await v.load(label), label);
+  }
   v.frozen = Date.now();
   storage.set("data", data);
   v.moveClock((2 * gap + 60) * 60000);

@@ -6,6 +6,7 @@ const refusalOf = (message, needsConfirm = false) => ({ message, needsConfirm })
 export const oneLine = (text, limit) => prefix(String(text).replace(/[\p{Cc}\p{Cf}`]/gu, " ").split(" ").filter(Boolean).join(" "), limit);
 export const unquoted = (text, limit) => noQuotes(oneLine(text, limit));
 export const isToolName = (text) => /^[0-9A-Za-z._-]{1,64}$/.test(text);
+export const loadsByTap = (code) => code.includes("byTap") && code.includes("only in an action");
 export function connectorReply(root, tool) {
   if (!isObject(root))
     throw refusalOf("connector: " + tool + " gave no result");
@@ -98,6 +99,8 @@ export class Gate {
     this.writes = 0;
     this.writers = new Set;
     this.isOut = false;
+    this.unmarked = null;
+    this.calledInLoad = new Set;
     this.isBare = false;
     this.bareMemo = new Map;
     this.isBareKnown = undefined;
@@ -141,12 +144,16 @@ export class Gate {
     } catch {}
     if (Buffer.byteLength(text) > Gate.inputLimit || !isObject(value))
       throw refusalOf("connector: the input of " + name + " must be an object of at most 16 KB");
-    const key = name + " " + jsonText(value), isRead = this.reads.has(name);
+    const key = name + " " + jsonText(value), isRead = this.reads.has(name) && !this.unmarked;
     if (!run)
       throw refusalOf("connector: call it in load() or in an action, and await it");
     if (!isRead && run !== "action") {
+      if (this.unmarked)
+        throw refusalOf("connector: " + name + " changes things, so it runs only in an action, after a tap");
       throw refusalOf("connector: " + name + " changes things, so it runs only in an action, after a tap. (It counts so here because replies.json has no result of it. If it only reads: " + (ASKS_FIRST ? "FIRST ASK THE PERSON, step 1 of the rules below, also for a widget that the person already has. Then get a sample of its result, steps 2 to 4" : "get a sample of its result, steps 1 to 3 of the rules below") + ")");
     }
+    if (run === "load")
+      this.calledInLoad.add(name);
     if ((this.count += 1) > Gate.callsInOneRun)
       throw refusalOf("connector: at most " + Gate.callsInOneRun + " calls in one run");
     if (this.isGoogle && isRead && own(GOOGLE_LISTS, name) && !value.pageToken && !this.lists.includes(key))
@@ -164,7 +171,8 @@ export class Gate {
       if (!isSecond)
         throw refusalOf(name + " needs a second tap", true);
       this.writes++;
-      return { text: "", body: "" };
+      if (this.unmarked !== "sent" || !this.reads.has(name))
+        return { text: "", body: "" };
     }
     if (this.isOut)
       throw refusalOf("Open Claude, then try again.");
@@ -183,24 +191,24 @@ export class Gate {
     if (this.isBare) {
       const isKnown = this.isMicrosoft && /^outlook_(email|calendar)_search$/.test(name);
       this.isBareKnown = isKnown && this.isBareKnown !== false;
-      const reply = connectorReply(this.sent(name, isKnown ? [] : bared(sample)), name);
+      const reply = connectorReply(this.sent(name, value, isKnown ? [] : bared(sample)), name);
       memo.set(key, reply);
       return reply;
     }
-    const sent = this.sent(name, sample);
+    const sent = this.sent(name, value, sample);
     if (Buffer.byteLength(JSON.stringify(sent)) > Gate.resultLimit)
       throw refusalOf("connector: the result of " + name + " is over 256 KB. Ask for fewer items or fields");
     const reply = connectorReply(sent, name);
     memo.set(key, reply);
     return reply;
   }
-  sent(tool, sample) {
-    const isSplit = this.isMicrosoft && BLOCK_PER_ITEM.has(tool) && Array.isArray(sample);
+  sent(tool, input, sample) {
+    const isSplit = this.isMicrosoft && Array.isArray(sample) && (tool === "read_resource" ? /^teams:.*\/messages\/?$|^mail:\/+folders\/?$/.test(input.uri) || typeof sample[0] === "string" : BLOCK_PER_ITEM.has(tool));
     return isSplit ? { content: sample.flatMap((item) => asSent(item).content) } : asSent(sample);
   }
   longReply(name, key, value) {
     const size = (sample) => Buffer.byteLength(JSON.stringify(asSent(sample))), ofTool = [...this.samples].filter(([known]) => known.split(" ")[0] === name).map(([, sample]) => sample), sample = this.samples.get(this.long.asOnFile(key)) ?? this.samples.get(name) ?? ofTool.sort((a, b) => size(b) - size(a))[0], long = (part) => this.long.of(part, askedFor(Object.entries(value)), Math.floor(0.8 * Gate.resultLimit / size(sample)));
     const isWrapped = isObject(sample) && ["__error", "__text", "__data"].some((part) => own(sample, part) !== undefined);
-    return connectorReply(this.sent(name, isWrapped ? Object.fromEntries(Object.entries(sample).map(([k, part]) => [k, long(part)])) : long(sample)), name);
+    return connectorReply(this.sent(name, value, isWrapped ? Object.fromEntries(Object.entries(sample).map(([k, part]) => [k, long(part)])) : long(sample)), name);
   }
 }

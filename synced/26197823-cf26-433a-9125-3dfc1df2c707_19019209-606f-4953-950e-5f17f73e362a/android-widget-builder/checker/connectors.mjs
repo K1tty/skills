@@ -69,6 +69,25 @@ const asSent = sample =>
       ? { content: [{ type: 'text', text: String(sample.__text ?? '') }], structured_content: sample.__data }
       : { content: [{ type: 'text', text: typeof sample === 'string' ? sample : JSON.stringify(sample) }] };
 
+const parsed = sample => {
+  try {
+    return typeof sample === 'string' ? JSON.parse(sample) : sample;
+  } catch {}
+};
+const rowsIn = sample => {
+  const rows = typeof sample === 'string' && parsed(sample) === undefined && /}\s*{/.test(sample) ? blocksOf(sample) : parsed(sample);
+  return Array.isArray(rows) && rows.length && rows.every(isObject) ? rows : undefined;
+};
+const textBlocks = rows => rows.map(row => ({ type: 'text', text: JSON.stringify(row, null, 2) }));
+export const FORMS = {
+  'its text also inside data.result': sample => ({ ...asSent(sample), structured_content: { result: asSent(sample).content[0].text } }),
+  'its list inside data.result': sample => Array.isArray(parsed(sample)) && { ...asSent(sample), structured_content: { result: parsed(sample) } },
+  '1 object after the other': sample => rowsIn(sample) && { content: textBlocks(rowsIn(sample)) },
+  'an empty text, and all in data': sample => isObject(parsed(sample)) && { content: [], structured_content: parsed(sample) },
+  'only 1 object': sample => rowsIn(sample) && { content: textBlocks(rowsIn(sample).slice(0, 1)), plain: asSent(rowsIn(sample).slice(0, 1)) },
+  'an empty text and {result: []}': sample => rowsIn(sample) && { content: [], structured_content: { result: [] }, plain: asSent([]) },
+};
+
 function bared(sample, depth = 0) {
   if (typeof sample === 'string' && depth === 0) {
     let inner;
@@ -174,6 +193,7 @@ export class Gate {
     this.writes = 0;
     this.writers = new Set();
     this.isOut = false;
+    this.isUnmarked = false;
     this.isBare = false;
     this.bareMemo = new Map();
     this.isFull = false;
@@ -209,6 +229,9 @@ export class Gate {
     if (this.run === 'action' && !this.hasUsedTap) this.armed = null;
     this.run = null;
   }
+  isRead(name) {
+    return this.reads.has(name) && !this.isUnmarked;
+  }
   call(name, text, run = this.run) {
     if (!this.tools.includes(name))
       throw refusalOf('connector: ' + oneLine(name, 64) + " is not in this widget's list of " + this.name + ' tools');
@@ -219,9 +242,14 @@ export class Gate {
     if (Buffer.byteLength(text) > Gate.inputLimit || !isObject(value))
       throw refusalOf('connector: the input of ' + name + ' must be an object of at most 16 KB');
     const key = name + ' ' + jsonText(value),
-      isRead = this.reads.has(name);
+      isRead = this.isRead(name);
     if (!run) throw refusalOf('connector: call it in load() or in an action, and await it');
+    if (this.isUnmarked && run !== 'action') {
+      this.refused.add(name);
+      throw refusalOf('connector: ' + name + ' changes things, so it runs only in an action, after a tap');
+    }
     if (!isRead && run !== 'action') {
+      this.unsampled ??= name;
       throw refusalOf(
         'connector: ' +
           name +
@@ -240,6 +268,8 @@ export class Gate {
       blocks = this.isMicrosoft && (isListed || isFolder) && sample !== undefined && sample?.__error === undefined ? blocksOf(sample) : undefined;
     const isSearch = isRead && (this.isMicrosoft ? isListed && blocks !== undefined : /^(search|list)_(?!labels|calendars)/.test(name)),
       findsNothing = isSearch && this.searches.push(name) - 1 === this.findsNothing?.at;
+    const formed = isRead && this.form && sample !== undefined && !['__text', '__data', '__error'].some(key => isObject(sample) && own(sample, key) !== undefined) && FORMS[this.form](sample);
+    if (formed) return connectorReply(((this.formed = formed), (this.isPlain && formed.plain) || formed), name);
     if (isRead && !this.isOut && !findsNothing && memo.has(key)) return memo.get(key);
     if (!isRead) {
       this.writers.add(this.tap);
@@ -251,6 +281,7 @@ export class Gate {
         if (this.armed) throw refusalOf('this needs a second tap', 'tap');
       }
       this.writes++;
+      this.byTap?.add(name);
       return { text: '', body: '' };
     }
     if (this.isOut) throw refusalOf('Open Claude, then try again.');
