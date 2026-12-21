@@ -1,10 +1,10 @@
-import { bool, jsonText, quote, str } from "./values.mjs";
+import { bool, jsonText, quote, str, zoneOf } from "./values.mjs";
 import { CONTROLS, SHAPES } from "./kinds.mjs";
 import { hasControls } from "./node.mjs";
 const SPEAK = new Set(["Chart", "Dots", "Gauge", "Progress"]), NOT_DRAWN = new Set(["label", "args", "id", "animation", "transition", "contentTransition", "effect"]);
 const isSilent = (n) => bool(n.props.hidden) === true || bool(n.props.privacy) === true;
 const labelOf = (n) => n.type === "Gauge" ? undefined : str(n.props.label) || undefined;
-const isLive = (n) => n.type === "Text" && (n.props.date !== undefined || n.props.timerInterval !== undefined);
+const isLive = (n) => n.type === "Text" && (n.props.date !== undefined || n.props.timerInterval !== undefined || zoneOf(n.props.liveClock) !== undefined);
 const SIGNS = new Map([
   ["add", "+"],
   ["addbold", "+"],
@@ -54,6 +54,19 @@ function controlsOf(tree) {
       all.set(key, n);
   })(tree);
   return all;
+}
+const isBlank = (n) => n.type === "Button" && labelOf(n) === undefined && (n.props.style ?? "plain") === "plain" && !n.props.background && !n.props.border && n.children.length > 0 && n.children.every((child) => bool(child.props.hidden) === true);
+const firstBlank = (n) => bool(n.props.hidden) === true ? undefined : isBlank(n) ? n : n.children.map(firstBlank).find(Boolean);
+export function invisibleButton(tree) {
+  const blank = firstBlank(tree);
+  if (!blank)
+    return [];
+  return [
+    {
+      id: "G31",
+      text: "the button for " + quote(str(blank.props.action) ?? "", 24) + " is invisible but still takes taps: only its content is `hidden`. If it cannot act now, move `hidden` to the Button itself (it is then drawn dim). If it should take taps (an empty cell), give the Button a `label`"
+    }
+  ];
 }
 function withoutLostLabels(n, code, lost) {
   const label = isSilent(n) ? undefined : labelOf(n), isLost = label !== undefined && !['"', "'", "`"].some((mark) => code.includes(mark + label + mark));

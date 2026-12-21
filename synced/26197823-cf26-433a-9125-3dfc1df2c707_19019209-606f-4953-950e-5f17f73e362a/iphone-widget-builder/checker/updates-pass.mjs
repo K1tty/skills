@@ -3,8 +3,8 @@ import { walk } from "./node.mjs";
 import { LIMITED } from "./host-fetch.mjs";
 import { ZONE } from "./limits.mjs";
 import { PRIVACY_TEXT, lettersOf } from "./runtime.mjs";
-import { ASK_TRIES, FACE_PARTS, FACE_REACH, FACE_RELOAD, FEED_WAIT, LEAST_POLL, LEAST_STEP } from "./updates.mjs";
-import { dateOf, prefix, str } from "./values.mjs";
+import { ASK_TRIES, FACE_PARTS, FACE_REACH, FACE_RELOAD, FEED_RELOAD, FEED_WAIT, LEAST_POLL, LEAST_STEP, isLive, isNewFed } from "./updates.mjs";
+import { dateOf, prefix, str, zoneOf } from "./values.mjs";
 const HOUR = 3600000;
 const when = (at) => new Intl.DateTimeFormat("en-US", {
   weekday: "short",
@@ -19,6 +19,8 @@ function textOf(tree, now) {
     const range = node.props?.timerInterval;
     if (Array.isArray(range) && Math.abs(dateOf(range[0]) - now) < 1)
       range[0] = "now";
+    if (node.type === "Text" && zoneOf(node.props?.liveClock))
+      node.text = "";
   });
   return JSON.stringify(tree);
 }
@@ -210,7 +212,8 @@ class UpdatesCheck {
     const { info, loadCalls } = v.runtime;
     this.v = v;
     this.t0 = v.frozen;
-    this.states = [[v.state, "in the first state"], ...v.afterTaps.slice(0, 5).map((s) => [s, "in a state after taps"])];
+    this.families = v.runtime.paintingMs > 300 ? ["large"] : v.families;
+    this.states = [[v.state, "in the first state"], ...v.afterTaps.slice(0, v.runtime.paintingMs > 1000 ? 1 : 5).map((s) => [s, "in a state after taps"])];
     this.asked = info.refreshMinutes;
     this.gets = info.hasLoad && ["fetch", "connect", "ask", "locate"].some((call) => loadCalls.has(call));
     const back = info.hasLoad ? Math.max(5, this.asked ?? 30) : this.asked !== null ? Math.max(5, this.asked) : undefined;
@@ -224,8 +227,10 @@ class UpdatesCheck {
     this.late = this.firstLate(changes);
     this.checkClock();
     this.checkClockStep();
+    this.notePlainTime();
     this.checkPoll();
     this.checkRoutine();
+    this.checkNewFeed();
   }
   row(kind) {
     return this.v.input.updates.find((one) => one.kind === kind);
@@ -234,6 +239,14 @@ class UpdatesCheck {
     return this.v.input.updates.filter((one) => one.kind === "clock");
   }
   say(kind, text) {
+    if (this.v.runtime.canvas) {
+      if (/Add the row \{"kind": "clock"|the entries of .timeline. are \d+/.test(text))
+        return;
+      if (/changes by itself between.*the last entry of today's/.test(text)) {
+        this.v.report.notes.push(text.split(". ")[0] + ". Add entries only if the old picture would then be wrong");
+        return;
+      }
+    }
     this.v.report.add("updates", text, { id: kind });
   }
   drawn(s, ms, family) {
@@ -247,12 +260,12 @@ class UpdatesCheck {
     }
   }
   pictureAt(s, ms) {
-    const all = this.v.families.map((family) => this.drawn(s, ms, family)?.[0]?.tree);
+    const all = this.families.map((family) => this.drawn(s, ms, family)?.[0]?.tree);
     return all.includes(undefined) ? undefined : all.map((tree) => textOf(tree, this.t0 + ms)).join(`
 `);
   }
   entriesAt(s, ms) {
-    const lists = this.v.families.map((family) => this.drawn(s, ms, family) ?? []);
+    const lists = this.families.map((family) => this.drawn(s, ms, family) ?? []);
     return lists[0].slice(1).map((entry, i) => ({
       at: Number(entry.date),
       picture: lists.map((list) => list[i + 1] ? textOf(list[i + 1].tree, Number(entry.date)) : "").join(`
@@ -307,7 +320,7 @@ class UpdatesCheck {
     return;
   }
   checkClock() {
-    const { late, reload, moves, gets } = this, row = this.row("clock"), first = this.firstEntries;
+    const { late, reload, moves, gets } = this, row = this.row("clock"), byClock = new Set(this.v.ageless === undefined ? [] : this.entriesAt(this.v.ageless, 0).map((entry) => entry.at)), byData = this.row("routine") ? this.firstEntries.filter((entry) => !byClock.has(entry.at)) : [], first = this.firstEntries.filter((entry) => byData.length !== 1 || entry !== byData[0]);
     if (late && !this.clocks.some((one) => one.every < LEAST_STEP)) {
       this.say(row ? "clock" : undefined, late.label + " the picture changes by itself between " + when(late.from) + " and " + when(late.at) + ", and `timeline` has no entry that draws the change" + (late.last ? " (the last entry of today's is at " + when(late.last) + ")" : "") + ". " + (reload === undefined ? "No code runs by itself: with no load() and no `refreshMinutes` the widget then stands still until a tap or the app" : "A reload is asked for only every " + reload + " minutes, and iOS can come later, so the old picture stays that long") + '. Give `timeline` 1 entry for each change that comes (for the days: `midnights(ctx.now)` of start.js), so far ahead that they reach 2 times `refreshMinutes`, set `refreshMinutes` (720 with midnights), and have the row {"kind": "clock", "origin": "inferred", "every": the minutes between 2 changes}');
     }
@@ -318,7 +331,7 @@ class UpdatesCheck {
       this.say(undefined, "`timeline` gives " + first.length + ' later pictures in the first state, so the widget follows the clock. Add the row {"kind": "clock", "origin": "inferred", "every": the minutes between 2 of them}');
     }
     if (this.clocks.some((one) => one.every === "second") && !this.v.hasLive) {
-      this.say("clock", '"every" is "second", and no picture has a text or a bar that iOS counts itself: `Text({ date, style: "timer" | "relative" | "offset" })`, `Text({ timerInterval })` or `Progress({ timerInterval })`');
+      this.say("clock", '"every" is "second", and no picture has a text or a bar that iOS counts itself: `Text({ date, style: "timer" | "relative" | "offset" })`, `Text({ timerInterval })`, a Text with `liveClock` or `Progress({ timerInterval })`');
     }
   }
   checkClockStep() {
@@ -336,6 +349,33 @@ class UpdatesCheck {
     } else if (steps.length >= 2 && (every > most * 3 || every < least / 3)) {
       this.say("clock", '"every" is ' + every + ", and the entries of `timeline` are " + Math.round(least) + " to " + Math.round(most) + ` minutes apart. The person's line goes by "every": write what the code does`);
     }
+  }
+  notePlainTime() {
+    const { v } = this;
+    if (this.clocks.some((one) => one.every < LEAST_STEP))
+      return;
+    const draws = v.runtime.draws();
+    const minutesShown = (family, ahead) => {
+      const tree = this.drawn(v.state, ahead * 60000, family)?.[0]?.tree, found = [];
+      v.runtime.setDraws(draws);
+      if (tree)
+        walk(tree, (node) => {
+          if (node.type !== "Text" || isLive(node))
+            return;
+          const date = dateOf(node.props.date);
+          if (date === undefined)
+            found.push(...(node.text?.match(/(?<=\d:)[0-5]\d/g) ?? []).map(Number));
+          else if (node.props.style !== "date")
+            found.push(Math.floor(date / 60000) % 60);
+        });
+      return found;
+    };
+    const stale = [...v.families, ...v.lockScreen.map((size) => size.family)].filter((family) => {
+      const now = minutesShown(family, 0), later = now.length ? [minutesShown(family, 1), minutesShown(family, 2)] : [];
+      return now.some((minute, i) => later.every((shown, n) => shown[i] === (minute + n + 1) % 60));
+    });
+    if (stale.length)
+      v.report.notes.push("the time in " + stale.join(", ") + " is a plain text, which stands still on the iPhone. If it shows the time of day now, it is WRONG 1 minute later. Mend that before you go on: give its Text `liveClock`, or make it a clock face if it must show 24 hours (run `check.mjs --updates`)" + (stale.includes("inline") ? ". inline takes no liveClock, so show no minutes there" : ""));
   }
   checkFace(every) {
     const state = ([...this.entriesOf].find(([, list]) => list.length) ?? [this.v.state])[0];
@@ -377,5 +417,19 @@ class UpdatesCheck {
     if (feed && !this.v.runtime.loadCalls.has("data")) {
       this.say(row?.kind ?? "routine", 'the iPhone puts data.json into the widget\'s storage under the key "data", and then runs load(). So load() reads it: `const d = storage.get("data", null)`');
     }
+  }
+  checkNewFeed() {
+    const { v, t0 } = this;
+    if (!isNewFed(v.input) || this.gets || this.clocks.some((one) => one.every < LEAST_STEP) || v.report.faults.some((fault) => fault.kind === "load"))
+      return;
+    if (!(this.asked >= FEED_RELOAD))
+      this.say(this.row("routine")?.kind, "set `refreshMinutes: " + FEED_RELOAD + "`. New data comes by a push, and iOS gives a widget only so many reloads a day");
+    for (const [s, label] of this.states)
+      for (const days of [1, 2]) {
+        const night = new Date(t0).setHours(24 * days, 0, 0, 0), [early, late, before, after] = [-HOUR - 1000, -HOUR + 1000, -1000, 1000].map((ms) => this.pictureAt(s, night + ms - t0)), isDrawn = (entry) => entry.at > night - 1000 && entry.at <= night + HOUR && entry.picture !== before;
+        if (early !== late || before === after || this.entriesAt(s, night - 2 * HOUR - t0).some(isDrawn))
+          continue;
+        return this.say(this.row("clock")?.kind, label + ' the picture changes at midnight, and `timeline` has no entry for it, so the day before can stay until the morning. Give `timeline` the entries of `midnights(ctx.now)` (start.js), and, with no clock row in minutes yet, add {"kind": "clock", "origin": "inferred", "every": 1440}');
+      }
   }
 }
