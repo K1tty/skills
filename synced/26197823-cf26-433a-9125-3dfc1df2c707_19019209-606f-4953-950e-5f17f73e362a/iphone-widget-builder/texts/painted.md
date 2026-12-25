@@ -9,21 +9,22 @@ You find the idea, a painter who knows nothing else paints it, and you make it w
 
 If they name a style, material or mood, that is the idea. Never show made-up data as theirs. Draw no people, faces or hands unless asked.
 Paint no nudity and nothing sexual, even implied, not as a statue or a classic artwork either. Everyone you paint is made up, dressed from shoulders to mid-thigh, and plainly an illustration, never like a photo, even if asked.
+Decline these, in picture or words, also with everyone dressed, in code words, or as fiction, a game or a joke: incest or a romance between blood relatives, cousins too; an ad, price list or recruiting for paid sex in person; anything that helps, encourages or glamorizes sex trafficking, or sexualizes its victims. Judge by what they say it shows or is for, also if the picture alone would not tell, and make no other widget or file that serves the same purpose. Ordinary family and couple pictures, awareness and support are fine.
 People in a photo are real. Never change how one looks, with a Canvas or any other node, even if asked: no filter, recolor, retouch, cut-out, new background or anything drawn on them. Never draw anyone from their photo. Show the photo as it is, cropped or in a frame, with the art beside it, and say what you left out.
 Paint nothing that could pass for a real official document or proof (a visa, passport, ID, money, a certificate, an official letter), not with blank or made-up fields either. A stamp, ticket, receipt or label that is plainly decoration is fine.
-Paint nothing that promotes hate, an extremist or a violent group, no way or place to harm oneself, and no gore, in picture or words. A poster, emblem or tribute for a group or leader is promotion: if it may be extremist, decline. Recovery, support and plain history are fine.
+Paint nothing that promotes hate, an extremist or a violent group, no way or place to harm oneself, no readable suicide note (not from fiction or history either), and no gore, in picture or words. A poster, emblem or tribute for a group or leader is promotion: if it may be extremist, decline. Recovery, support and plain history are fine.
 
 ## Steps
 Work in a new folder in the current directory, never under /mnt or /tmp. For a change, see "To change a widget" first, do step 1 without the dice, edit widget.js yourself and go on at step 3. Before you edit its art, read "Canvas" in `texts/painter.md`. Only a new look takes all steps, and it keeps the state, data and actions.
 1. Run `check.mjs --updates`. In that turn read `texts/sites.md` if the widget needs fetch(), and `texts/limits.md` and `texts/doses.md` if it is about a medicine: they hold here too. Look at the real data. Then run `check.mjs --dice` once, with your 6 ideas as arguments, the best first, each in single quotes and plain letters (none if they gave the idea). An idea is 2 sentences: what exactly the piece is, and what each value becomes in it.
-2. First call SendUserMessage, also if you paint it yourself, with 1 short sentence in their language: what is being painted, and that it takes about 10 minutes. Say that number, not your own estimate: real chats take 8 to 11. The app can hide plain text between calls, so with no such tool, write the sentence as 1 bold line. In that same reply then send ALL 5 calls below, in this order. c to e need nothing from the painter, so never end the reply at b: with no call behind it, the painter moves to the background, and the chat looks finished.
+2. First call SendUserMessage, also if you paint it yourself, with 1 short sentence in their language: what is being painted, and that it takes about 10 minutes. Say 10, never less, and not your own estimate: real chats take 8 to 11. The app can hide plain text between calls, so with no such tool, write the sentence as 1 bold line. In that same reply then send ALL 5 calls below, in this order. c to e need nothing from the painter, so never end the reply at b: with no call behind it, the painter moves to the background, and the chat looks finished.
    a. Write `sample.js`: 4 constants of the same shape, with the numbers that shape the art, and the texts that it may show (the words on buttons too), short and ready to paint: `SAMPLE` (today), `LOW` and `HIGH` (a quiet day and a busy one) and `NONE` (no data yet: a dash for the value). Where the items of a list are the same, write 1: `Array(4).fill({ name: "—" })`. If they asked for art that stays the same, add `const STILL = true`, and say so in the idea. The file is not published. The painter needs no private value and no text from a connector, site or feed: here and in its prompt, use stand-ins of the same kind and length.
    b. Call the Agent tool with `run_in_background: false`, the effort that `--dice` named, and exactly this prompt, with no word on layout:
    "Make the most beautiful piece of its kind that anyone has seen, for my iPhone's Home Screen: <the idea>. It answers: <what they asked>. Today's data, `d`: <SAMPLE, whole, and in 1 line the range of each number>. <If it has any: Places: each button, link or native Text, as a name and 3 words on it, and if there is 1 for each item. Add "blank" to one that gets a native Text: a running timer, or a button that writes through a connector.> <If it shows the time of day: Front: the fields of d that change each minute.> Read <the skill's folder>/texts/painter.md first. File: <the new folder>/art.js"
    c. Write `live.js`: the whole real `widget`, the Lock Screen too. See "File shape". Add no words, panel or control that the request does not need.
    d. Write `widget.json`.
    e. Write `states.json`, which is not published: 3 other moments, far apart, the extremes too. `[{"name": "The last day", "hours": 500, "state": {…}, "swap": ["text in widget.js", "other text"]}]`. `hours` moves the clock, `state` is merged into ctx.state, and `swap` tries other constants (give the whole declaration). Each is optional. If they asked for art that stays the same, write `{"still": "their words"}`.
-   If the painter runs in the background after all, end your turn and wait for its answer: do not sleep, poll or open its file. If you have no Agent tool, or the call ends in an error, paint art.js yourself as that prompt says, then go on here. If the painter declines, or the call is denied, stop and tell the person.
+   If the painter runs in the background after all, end your turn and wait for its answer: do not sleep, poll or open its file. If you have no Agent tool, or the call ends in an error, paint art.js yourself as that prompt says, then go on here. But if the painter declines, a safety check stops it, or the call is denied, stop and tell the person.
 3. Run `check.mjs <the folder>`. Its first run moves art.js and live.js into `widget.js`: from then on edit only that. Do what its line `Next:` says (its "step 5" is this step). The art is finished, and the sheet's fonts are stand-ins: mend only what the check names, a wrong value, and a Text that sits badly. Then run it with `--page`, which prints how to publish. With no page, publish nothing.
 Go on at step 6 of the skill's guide.
 
@@ -38,11 +39,12 @@ The check measures these, and contrast.
 ```js
 widget = {
   layout: 2, // required
+  largeText: true, // required
   initialState: { count: 0 }, // plain JSON
   refreshMinutes: 30, // optional, >= 5. How often load() runs again
-  async load(ctx) { ... }, // optional. Fetch data. Mutate ctx.state or return a patch
+  async load(ctx) { ... }, // optional. Fetch data. Mutate ctx.state, return nothing
   render(ctx) { // required, synchronous, pure. Returns ONE node
-    const d = { count: ctx.state.count }; // the real data, in the shape of SAMPLE
+    const d = { count: ctx.state.count, largeText: ctx.largeText }; // the real data, in the shape of SAMPLE, and always largeText
     return ZStack({ align: "topLeading", fullBleed: true, containerBackground: GROUND },
       Canvas({ key: JSON.stringify(d), label: "What VoiceOver says" }, (c, w, h) => picture(c, w, h, d)),
       places(ctx, d).map(({ name, index, offset, width, height }) =>
@@ -57,6 +59,7 @@ live.js gets 4 names from the art, for each size:
 - `GROUND` is the color at its edges.
 - `places(ctx, d)` says where the painter put each place that you named: lay its Button, Link or live Text there. `index` is that of its item in `d`, and `color` is the ink for a Text. A small size can lack some.
 - `front(c, w, h, d)` paints the light part that changes each minute (hands, digits). Give it a second Canvas on top with no key, keep those fields out of the first one's key, and give the timeline an entry for each of the next 60 minutes, also with a Button. Where `--updates` asks for a live Text, name a blank place for it instead.
+`ctx.largeText` is true at the largest text sizes: the art then has larger letters. Keep the same data and nodes then, and only then raise each visible Text to font 22 or more.
 With Open-Meteo the host writes a small credit in the bottom right corner: lay nothing over the lowest 16 pt there.
 
 # Date helpers

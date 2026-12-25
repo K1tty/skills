@@ -9,6 +9,8 @@ import { text as textOf } from './texts.mjs';
 import { check } from './verdict.mjs';
 import { icons } from './fonts.mjs';
 import { TYPES } from './config.mjs';
+import { drawAll, isPainted, paintingsIn } from './paintings.mjs';
+import { hasNoPictures, lostPictures } from './pixels.mjs';
 import { lettersHash, printOf, saysNone } from './review.mjs';
 
 export async function writePage(argv, folder, { input, replies, shown: drawnFrom = replies }) {
@@ -112,7 +114,7 @@ export async function writePage(argv, folder, { input, replies, shown: drawnFrom
             : '') +
           'Then step 7. ' +
           said +
-          '\nOnly for a widget that the person already has: if this change adds a host or a tool, drops the feed, `input` or (with none of these and no connector) the last host, or adds or drops the connector or `claude.ask`, all saved values reset, so tell the person. If its old or new version has hosts, a connector, `claude.ask` or a feed, add the line: "- **Note:** if it shows Allow or Update, the old version stays until you tap it." If the SKILL.md of its artifact names another skill, add the line: "- **Note:** if your phone no longer has it, ask for a new one." If they ask later for updates on a schedule, run `--updates` first: make a scheduled task for a widget only from what `--routine` prints.\n' +
+          '\nOnly for a widget that the person already has: if this change adds a host or a tool, drops the feed, `input`, the last text setting or (with none of these and no connector) the last host, or adds or drops the connector or `claude.ask`, all saved values reset, so tell the person. If its old or new version has hosts, a connector, `claude.ask`, a feed or a text setting, add the line: "- **Note:** if it shows Allow or Update, the old version stays until you tap it." If the SKILL.md of its artifact names another skill, add the line: "- **Note:** if your phone no longer has it, ask for a new one." If they ask later for updates on a schedule, run `--updates` first: make a scheduled task for a widget only from what `--routine` prints.\n' +
           howToPublish(input.feed === true)),
   );
   if (store.failure) console.log('note: ' + store.failure);
@@ -137,7 +139,8 @@ export function howToPublish(isFed, types = TYPES) {
 }
 
 async function picturesOf(input, replies, hasData, answer) {
-  if ((input.connector || hasData) && drawsLetters(input.code)) {
+  const isBare = isPainted(input.code) && (!!input.connector || hasData);
+  if ((input.connector || hasData) && !isBare && drawsLetters(input.code)) {
     console.log('note: the page has no picture, since lamps, segments or flaps would show the data. A variable or string named sign or blocks counts too, and so does code that this check cannot read: "-->", or a "/" at the start of a line or after }, ++ or --');
     return {};
   }
@@ -149,9 +152,16 @@ async function picturesOf(input, replies, hasData, answer) {
       design: false,
       holdsWords: false,
       light: true,
-      pictures: { schemes: ['light'], art: icons(), hide: hasData && withoutData(input.code) },
+      isBare,
+      pictures: { schemes: ['light'], art: icons(), hide: hasData && !isBare && withoutData(input.code) },
     });
     const first = pictures.filter(p => !p.later);
+    drawAll(first.flatMap(p => p.tree ?? []), 2, true);
+    if (hasNoPictures() || lostPictures()) {
+      console.log('note: the page has no picture, since the art could not be drawn here');
+      return {};
+    }
+    for (const p of first) p.words = p.tree && paintingsIn(p.tree).flatMap(one => one.words.map(word => word.text));
     return {
       pictures: first.reduce((size, p) => size + p.svg.length, 0) > 2e6 ? [] : first,
       asks: firstLoadAsks,

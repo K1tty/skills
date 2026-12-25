@@ -10,12 +10,17 @@ import { Validation } from './validation.mjs';
 import { render } from './render.mjs';
 import { checkItems, checkLeftOut, checkReach, fillFromInput, repeatEachAction, walkEachFamily, walkFarther } from './taps.mjs';
 import { drawBackup, drawConnectorStates, drawFedStates, drawFullLists, drawLaterHoursAndDays, drawOffline, drawOtherForms, checkListedReads } from './states.mjs';
+import { checkControl } from './control.mjs';
+import { checkLockSizes } from './lock-sizes.mjs';
 import { checkHelp } from './help.mjs';
+import { checkSettings } from './settings.mjs';
+import { paintsBesideClaude } from './paintings.mjs';
 import { checkEdge, checkKept } from './playful.mjs';
 import { drawHours } from './hours.mjs';
 import { playWeeksOfUse } from './weeks.mjs';
 import { checkAsks, checkUpdates, holdsData } from './updates-pass.mjs';
 import { foreignNames } from './node.mjs';
+import { STAYS, checkPlaces, wholeAfterTaps } from './painted.mjs';
 
 const DEFAULTS = {
   feed: false,
@@ -56,7 +61,11 @@ const PASSES = [
   checkSampleUnit,
   checkCalls,
   checkInput,
+  checkPlaces,
   checkIcons,
+  checkControl,
+  checkLockSizes,
+  checkSettings,
   gatherFaults,
   addPicturesAfterTaps,
 ];
@@ -69,7 +78,7 @@ export async function validate(options) {
   const { code, hosts, connector, location, app, replies, feed, data } = input;
   let runtime;
   try {
-    runtime = new Runtime(code, { hosts: new Set(connector ? [] : hosts), connector, location, app, replies, feed, data: feed ? data : undefined });
+    runtime = new Runtime(code, { hosts: new Set(connector ? [] : hosts), connector, location, app, replies, feed, data: feed && !input.isBare ? data : undefined, values: input.values });
   } catch (error) {
     return new Report([new Fault('script', error.message, { head: 'script' })]);
   }
@@ -80,10 +89,12 @@ export async function validate(options) {
   return input.hours ? drawHours(v) : v.report;
 }
 
-function faultsOfInput({ code, hosts, connector }) {
+function faultsOfInput(input) {
+  const { code, hosts } = input;
   const whole = (kind, line) => new Fault(kind, line, { head: '' });
   if (Buffer.byteLength(code) > APP.codeBytes) return [whole('code', 'code is over ' + APP.codeBytes / 1024 + ' KB')];
   if (hosts.length > 8) return [whole('input', 'at most 8 hosts')];
+  if (input.textInput && paintsBesideClaude(input)) return [whole('input', 'a painted widget takes no typed or shared text beside claude.ask, feed with a host or a connector, or another way to Claude. Make the standard look as texts/two-ways.md says. Take "input" out only of a new widget that does not need it: a widget that has it keeps it, else all that the person typed is lost')];
   const faults = hosts
     .filter(host => !isValidHostName(host))
     .map(host => whole('input', "each host must be a plain public host name such as api.example.com: '" + host + "' is not"));
@@ -102,7 +113,7 @@ function faultsOfInput({ code, hosts, connector }) {
 
 async function loadFirst(v) {
   v.runtime.answer = v.input.answer;
-  const loaded = await v.load('');
+  const loaded = v.input.isBare ? null : await v.load('');
   v.runtime.answer = undefined;
   v.loadBytes = v.runtime.moved ?? 0;
   v.report.firstLoadAsks = v.runtime.asks > 0;
@@ -163,6 +174,13 @@ function addNotes(v) {
 
 const firstOf = (list, most, rank) => (list.length > most ? [...list].sort((a, b) => rank(a) - rank(b)) : list).slice(0, most);
 
+const SIGNS = new Map([
+  ...['plate', 'tag', 'leaf', 'digits', 'lane'].map(name => [name, [new RegExp('\\b' + name + '\\('), name + '() of start.js']]),
+  ['symbol', [/\b(symbol|glyph|scene|Canvas)\(/, 'symbol(), glyph() or a Canvas']],
+  ['colors', [/\.mate\b/, 'K.mate']],
+  ['level', [/\.(band|track)\b/, 'K.band (a band from edge to edge) or K.track (under a bar)']],
+]);
+
 function gatherFaults(v) {
   const { report, runtime } = v;
   report.faults.push(...v.defects.map(d => d.fault));
@@ -175,9 +193,10 @@ function gatherFaults(v) {
   const reloads = v.input.design === true && runtime.canBeSteered && !v.input.connector && !/refresh button/i.test(v.input.prompt) && /\bfetch\s*\(/.test(v.input.code) && /\.load\s*\(/.test(v.input.code),
     text = 'no Refresh here, since the code has fetch() and claude.ask or `feed`. Take out the action that calls load(), with its control: the widget loads by itself. Only if the person asked for it: keep it, and end "prompt" with "refresh button"';
   const { move, manner, isKept } = v.input.look ?? {},
-    sign = { symbol: /\b(symbol|glyph|scene|Canvas)\(/, colors: /\.mate\b/, level: /\.band\b/ }[move] ?? (/^(plate|tag|leaf|digits|lane)$/.test(move) ? new RegExp('\\b' + move + '\\(') : /^/),
-    undrawn = v.input.design === true && !manner && !isKept && !sign.test(v.input.code) ? [{ id: 'T16', family: v.families[0], text: 'look.move is "' + move + '", and the code does not draw it. Draw it, large, in each size, as --look says' }] : [];
-  const weak = report.faults.some(fault => fault.kind === 'load') ? [] : [...undrawn, ...v.weak, ...writes, ...designAcross(v.facts), ...(reloads ? v.families.map(family => ({ id: 'G32', text, family })) : [])];
+    [sign, words] = SIGNS.get(move) ?? [],
+    undrawn = v.input.design === true && !manner && !isKept && sign?.test(v.input.code) === false ? v.families.map(family => ({ id: 'T16', family, text: 'look.move is "' + move + '", and the code never uses ' + words + '. Draw the move with it, large, as --look says' })) : [];
+  const lines = report.faults.some(fault => fault.kind === 'load') ? [] : [...undrawn, ...v.weak, ...writes, ...designAcross(v.facts), ...(reloads ? v.families.map(family => ({ id: 'G32', text, family })) : [])],
+    weak = v.isPainted ? lines.filter(line => STAYS.test(line.id)) : lines;
   const rank = id => (BUGS.has(id) ? 0 : FIRM.has(id) ? 1 : HELD.has(id) ? 2 : 3);
   const looks = firstOf(unique(weak.map(item => item.id)), 8, rank).map(id => {
     const alike = weak.filter(item => item.id === id),
@@ -203,9 +222,9 @@ function addPicturesAfterTaps(v) {
     .at(-1);
   if (!shown) return;
   v.report.laterWords = [];
-  for (const family of v.families) {
+  for (const family of v.isPainted ? ['small', 'large'] : v.families) {
     const after = shown[family];
-    v.addPicture(after.tree, after.size, 'light', { later: true });
+    v.addPicture((v.isPainted && wholeAfterTaps(v, after)) || after.tree, after.size, 'light', { later: true });
     v.report.laterWords.push({ family, label: after.label.trim(), rows: wordsOn(after.m) });
   }
 }
